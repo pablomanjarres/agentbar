@@ -12,9 +12,11 @@ is gone, and what the tokens would have cost at API rates.
 Claude data sources (all local):
   - ~/.claude-swap-backup/sequence.json + cache/usage.json  (written by the
     `cswap auto` daemon every 60-90s; read here, never fetched)
-  - ccusage (npm) over ~/.claude/projects JSONL transcripts, --offline pricing,
-    asked for Claude alone: ccusage 20 otherwise folds every agent it finds,
-    Codex included, into the same row
+  - ccusage (npm) over the JSONL transcripts of every Claude profile on this
+    Mac: ~/.claude plus each claude-swap session profile, where `cswap run`
+    and every claude-pool worker keep their own (see claude_config_dirs).
+    --offline pricing, asked for Claude alone: ccusage 20 otherwise folds
+    every agent it finds, Codex included, into the same row
 
 Codex data sources:
   - ~/.codex/sessions/**/rollout-*.jsonl for token usage, differenced per
@@ -54,6 +56,8 @@ CACHE_DIR = os.path.join(HOME, ".swiftbar", ".cache")
 STATS_PATH = os.path.join(CACHE_DIR, "stats.json")
 LEDGER_PATH = os.path.join(CACHE_DIR, "cost-ledger.json")
 CLAUDE_SETTINGS = os.path.join(HOME, ".claude", "settings.json")
+# ccusage's own default Claude folders, in its order; see claude_config_dirs()
+CLAUDE_DEFAULT_DIRS = [os.path.join(HOME, ".config", "claude"), os.path.join(HOME, ".claude")]
 RESEED_MARGIN_DAYS = 2  # see reseed_floor()
 TUI_CMD = os.path.join(CACHE_DIR, "cswap-tui.command")
 AUTO_LOG = os.path.join(HOME, "Library/Logs/claude-swap-auto.log")
@@ -186,9 +190,12 @@ FAST_TTL = 50      # seconds: today + active block
 MONTH_TTL = 900    # seconds: credits + Console API cost (slow lane)
 
 
-def run(cmd, timeout=30):
+def run(cmd, timeout=30, env=None):
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=ENV)
+        p = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout,
+            env=ENV if env is None else env,
+        )
         return p.stdout if p.returncode == 0 else None
     except Exception:
         return None
@@ -224,8 +231,44 @@ def atomic_write_text(path, text):
         raise
 
 
+def claude_config_dirs():
+    """Every Claude profile on this Mac with transcripts, the defaults first.
+
+    ccusage reads ~/.config/claude and ~/.claude unless CLAUDE_CONFIG_DIR names
+    other folders. `cswap run` sessions, and through them every claude-pool
+    worker, keep their own profile under CSWAP_ROOT/sessions/<n>-<email>/ with
+    its own projects/, so their spend never reached any total here. A profile
+    whose projects/ links to another one's (cswap --share-history) holds the
+    same transcripts and is read once. Empty when no profile has transcripts,
+    which leaves ccusage on its defaults.
+
+    ccusage also looks for ccusage.json, the price overrides, only in the
+    folders it is handed, so a default folder holding one stays in the list
+    even with no transcripts: dropping it would price those models at $0.
+    """
+    sessions = os.path.join(CSWAP_ROOT, "sessions")
+    try:
+        pool = sorted(os.path.join(sessions, name) for name in os.listdir(sessions))
+    except OSError:
+        pool = []
+    dirs, seen = [], set()
+    for path in CLAUDE_DEFAULT_DIRS + pool:
+        projects = os.path.join(path, "projects")
+        prices = path in CLAUDE_DEFAULT_DIRS and os.path.isfile(os.path.join(path, "ccusage.json"))
+        # ccusage splits CLAUDE_CONFIG_DIR on commas
+        if "," in path or not (os.path.isdir(projects) or prices):
+            continue
+        real = os.path.realpath(projects)
+        if real not in seen:
+            seen.add(real)
+            dirs.append(path)
+    return dirs
+
+
 def ccusage(args):
-    out = run(["ccusage"] + args + ["--json", "--offline"], timeout=60)
+    dirs = claude_config_dirs()
+    env = dict(ENV, CLAUDE_CONFIG_DIR=",".join(dirs)) if dirs else ENV
+    out = run(["ccusage"] + args + ["--json", "--offline"], timeout=60, env=env)
     return json.loads(out) if out else None
 
 
@@ -461,6 +504,10 @@ def minor_to_usd(obj):
 # aggregators that quote one are copying the parent gpt-5.3-codex row. It shows
 # up in the unpriced warning row instead, the same way ccusage gaps do.
 DEFAULT_CODEX_PRICES = {
+    "gpt-6.3-astra": {"in": 8.00, "cached": 0.40, "out": 40.00},
+    "gpt-6.2-astra": {"in": 8.00, "cached": 0.40, "out": 40.00},
+    "gpt-6.2-sol": {"in": 2.00, "cached": 0.10, "out": 10.00},
+    "gpt-6.1-terra": {"in": 1.00, "cached": 0.05, "out": 5.00},
     "gpt-6-astra": {"in": 10.00, "cached": 1.00, "out": 50.00},
     "gpt-6.1-sol": {"in": 2.00, "cached": 0.10, "out": 10.00},
     "gpt-6-sol": {"in": 2.00, "cached": 0.20, "out": 10.00},
