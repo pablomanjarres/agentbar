@@ -872,7 +872,8 @@ def codex_archives():
 def codex_pet_sheet(name):
     """Bytes of a pet's sprite sheet bundled with the Codex app, or None."""
     for path in codex_archives():
-        blob = asar_lookup(path, name + "-spritesheet")
+        # anchored at a path segment, so "signal" is not "null-signal"
+        blob = asar_lookup(path, "/" + name + "-spritesheet")
         if blob:
             return blob
     return None
