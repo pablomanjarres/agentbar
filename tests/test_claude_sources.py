@@ -40,8 +40,9 @@ def transcript(config_dir, name, msg_id, tokens):
     os.makedirs(folder, exist_ok=True)
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     line = {
-        "type": "assistant", "timestamp": now, "sessionId": name, "requestId": "req_" + msg_id,
-        "cwd": "/Users/someone/repo", "version": "2.1.0",
+        "parentUuid": None, "isSidechain": False, "userType": "external",
+        "type": "assistant", "uuid": "uuid-" + msg_id, "timestamp": now, "sessionId": name,
+        "requestId": "req_" + msg_id, "cwd": "/Users/someone/repo", "version": "2.1.0",
         "message": {
             "id": msg_id, "type": "message", "role": "assistant", "model": "claude-opus-5-5",
             "content": [{"type": "text", "text": "ok"}],
@@ -50,7 +51,8 @@ def transcript(config_dir, name, msg_id, tokens):
         },
     }
     with open(os.path.join(folder, name + ".jsonl"), "w") as f:
-        f.write(json.dumps(line) + "\n")
+        # compact, as Claude Code writes it: ccusage skips lines spaced otherwise
+        f.write(json.dumps(line, separators=(",", ":")) + "\n")
 
 
 def test_every_profile_with_transcripts_is_a_source():
