@@ -8,6 +8,8 @@ the repo stays free of sprite art.
 """
 import base64
 import importlib.util
+import io
+import json
 import os
 import struct
 import subprocess
@@ -76,16 +78,73 @@ def test_no_art_in_repo():
     print("ok   no pet art tracked in the repo")
 
 
+def make_asar(path, files):
+    """Write a minimal Electron asar holding `files` ({archive path: bytes})."""
+    tree, blob = {"files": {}}, b""
+    for name, data in files.items():
+        node = tree
+        parts = name.strip("/").split("/")
+        for part in parts[:-1]:
+            node = node["files"].setdefault(part, {"files": {}})
+        node["files"][parts[-1]] = {"size": len(data), "offset": str(len(blob))}
+        blob += data
+    header = json.dumps(tree).encode()
+    pad = (4 - len(header) % 4) % 4
+    pickle = struct.pack("<II", 4 + len(header) + pad, len(header)) + header + b"\0" * pad
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<II", 4, len(pickle)) + pickle + blob)
+
+
+def test_archive_search(ab):
+    """The sheet is found whichever archive holds it, and the full sheet wins.
+
+    ChatGPT.app moved its web UI from app.asar to webview.asar, and each pet
+    now ships a one-row preview strip beside the full animation sheet. Built
+    from made-up bytes, so this runs without any app installed.
+    """
+    saved = ab.CODEX_ASARS
+    with tempfile.TemporaryDirectory() as tmp:
+        ui = os.path.join(tmp, "webview.asar")
+        native = os.path.join(tmp, "app.asar")
+        make_asar(native, {"node_modules/x/index.js": b"js"})
+        make_asar(ui, {
+            "webview/assets/seedy-spritesheet-v10.aaa.webp": b"strip",
+            "webview/assets/seedy-spritesheet-v10.bbb.webp": b"full sheet",
+            "webview/assets/hoots-spritesheet-v8.ccc.webp": b"other pet, larger",
+        })
+        try:
+            ab.CODEX_ASARS = (native, os.path.join(tmp, "nope.asar"), ui)
+            assert ab.codex_archives() == [native, ui], ab.codex_archives()
+            assert ab.asar_lookup(native, "seedy-spritesheet") is None
+            assert ab.codex_pet_sheet("seedy") == b"full sheet", ab.codex_pet_sheet("seedy")
+            assert ab.codex_pet_sheet("no-such-pet") is None
+            ab.CODEX_ASARS = (os.path.join(tmp, "nope.asar"),)
+            assert ab.codex_archives() == []
+            assert ab.codex_pet_sheet("seedy") is None
+        finally:
+            ab.CODEX_ASARS = saved
+    print("ok   every installed archive is searched, and the full sheet beats the strip")
+
+
 def test_asar_lookup(ab):
-    if not ab.codex_asar():
+    if not ab.codex_archives():
         print("skip asar lookup (no Codex app installed)")
         return
-    blob = ab.asar_lookup(ab.codex_asar(), ab.DEFAULT_PET + "-spritesheet")
-    assert blob, "sprite sheet not found in the Codex asar"
+    blob = ab.codex_pet_sheet(ab.DEFAULT_PET)
+    assert blob, f"{ab.DEFAULT_PET} sprite sheet not found in {ab.codex_archives()}"
     assert blob[:4] == b"RIFF" and blob[8:12] == b"WEBP", blob[:12]
     assert len(blob) > 100_000, len(blob)
-    assert ab.asar_lookup(ab.codex_asar(), "definitely-not-a-pet-xyz") is None
-    print(f"ok   asar lookup pulled a {len(blob):,} byte WebP out of the Codex app")
+    try:
+        from PIL import Image
+    except ImportError:
+        Image = None
+    if Image:
+        # the preview strip is one row of idle frames; the moods need row 7
+        rows = Image.open(io.BytesIO(blob)).height // ab.PET_CELL_H
+        assert rows > max(r for r, _ in ab.PET_MOODS.values()), f"only {rows} rows"
+    assert ab.codex_pet_sheet("definitely-not-a-pet-xyz") is None
+    print(f"ok   pulled the {len(blob):,} byte {ab.DEFAULT_PET} sheet out of the Codex app")
 
 
 def png_dpi(data):
@@ -109,7 +168,7 @@ def png_dpi(data):
 
 
 def test_icons(ab):
-    if not ab.codex_asar():
+    if not ab.codex_archives():
         print("skip pet icons (no Codex app installed)")
         return
     try:
@@ -140,7 +199,7 @@ def test_icons(ab):
 
 
 def test_cache_and_optout(ab):
-    if not ab.codex_asar():
+    if not ab.codex_archives():
         print("skip pet cache (no Codex app installed)")
         return
     with tempfile.TemporaryDirectory() as tmp:
@@ -218,7 +277,7 @@ def test_local_pet_folder(ab):
 
 def test_unknown_pet_is_remembered(ab):
     """A pet name the app does not bundle must not re-read the archive every tick."""
-    if not ab.codex_asar():
+    if not ab.codex_archives():
         print("skip unknown pet (no Codex app installed)")
         return
     with tempfile.TemporaryDirectory() as tmp:
@@ -233,10 +292,13 @@ def test_unknown_pet_is_remembered(ab):
             real = ab.asar_lookup
             ab.asar_lookup = lambda *a: calls.append(a) or real(*a)
             assert ab.pet_icon("calm") is None
+            first = len(calls)
             assert ab.pet_icon("calm") is None
         finally:
             ab.PET_CHOICE_PATH, ab.PET_DIR, ab.HIDE_PET_FLAG, ab.asar_lookup = saved
-    assert len(calls) == 1, f"archive read {len(calls)} times for a missing pet"
+    # the first miss searches each installed archive once; the next reads none
+    assert first == len(ab.codex_archives()), f"{first} reads for one miss"
+    assert len(calls) == first, f"archive read again ({len(calls)} reads) for a missing pet"
     print("ok   a pet missing from the app is looked up once per app version")
 
 
@@ -252,6 +314,7 @@ if __name__ == "__main__":
     ab = load()
     test_moods(ab)
     test_no_art_in_repo()
+    test_archive_search(ab)
     test_asar_lookup(ab)
     test_icons(ab)
     test_cache_and_optout(ab)
