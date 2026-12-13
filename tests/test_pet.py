@@ -112,6 +112,7 @@ def test_archive_search(ab):
             "webview/assets/seedy-spritesheet-v10.aaa.webp": b"strip",
             "webview/assets/seedy-spritesheet-v10.bbb.webp": b"full sheet",
             "webview/assets/hoots-spritesheet-v8.ccc.webp": b"other pet, larger",
+            "webview/assets/null-signal-spritesheet-v7.ddd.webp": b"a pet whose name ends in signal",
         })
         try:
             ab.CODEX_ASARS = (native, os.path.join(tmp, "nope.asar"), ui)
@@ -119,6 +120,9 @@ def test_archive_search(ab):
             assert ab.asar_lookup(native, "seedy-spritesheet") is None
             assert ab.codex_pet_sheet("seedy") == b"full sheet", ab.codex_pet_sheet("seedy")
             assert ab.codex_pet_sheet("no-such-pet") is None
+            # a name is a whole pet, not the tail of another pet's name
+            assert ab.codex_pet_sheet("signal") is None, ab.codex_pet_sheet("signal")
+            assert ab.codex_pet_sheet("null-signal") == b"a pet whose name ends in signal"
             ab.CODEX_ASARS = (os.path.join(tmp, "nope.asar"),)
             assert ab.codex_archives() == []
             assert ab.codex_pet_sheet("seedy") is None
