@@ -241,6 +241,10 @@ def claude_config_dirs():
     whose projects/ links to another one's (cswap --share-history) holds the
     same transcripts and is read once. Empty when no profile has transcripts,
     which leaves ccusage on its defaults.
+
+    ccusage also looks for ccusage.json, the price overrides, only in the
+    folders it is handed, so a default folder holding one stays in the list
+    even with no transcripts: dropping it would price those models at $0.
     """
     sessions = os.path.join(CSWAP_ROOT, "sessions")
     try:
@@ -250,8 +254,9 @@ def claude_config_dirs():
     dirs, seen = [], set()
     for path in CLAUDE_DEFAULT_DIRS + pool:
         projects = os.path.join(path, "projects")
+        prices = path in CLAUDE_DEFAULT_DIRS and os.path.isfile(os.path.join(path, "ccusage.json"))
         # ccusage splits CLAUDE_CONFIG_DIR on commas
-        if "," in path or not os.path.isdir(projects):
+        if "," in path or not (os.path.isdir(projects) or prices):
             continue
         real = os.path.realpath(projects)
         if real not in seen:
