@@ -103,8 +103,12 @@ CODEX_SFIMAGE = "chevron.left.forwardslash.chevron.right"
 # The art is OpenAI's, so this plugin does NOT carry a copy. It reads the sheet
 # out of the local Codex install, crops the frames it needs once, and caches
 # them. No Codex app, no pet. No Pillow, no pet. Nothing else breaks either way.
-# Codex has shipped as its own app and, later, inside ChatGPT.app.
+# Codex has shipped as its own app and, later, inside ChatGPT.app. The web UI,
+# pets included, lived in app.asar until ChatGPT 26.12 split it out into
+# webview.asar, so every archive here is searched, newest layout first.
 CODEX_ASARS = (
+    "/Applications/ChatGPT.app/Contents/Resources/webview.asar",
+    "/Applications/Codex.app/Contents/Resources/webview.asar",
     "/Applications/Codex.app/Contents/Resources/app.asar",
     "/Applications/ChatGPT.app/Contents/Resources/app.asar",
 )
@@ -818,11 +822,13 @@ def codex_summary():
 
 
 def asar_lookup(path, wanted):
-    """Byte range of the first archived file whose path contains `wanted`.
+    """Bytes of the largest archived file whose path contains `wanted`.
 
     An Electron asar is a small pickle-framed JSON directory followed by every
     file concatenated, so the whole lookup is four uint32s and one json.loads.
     Reading it directly avoids shelling out to node just to fetch one sprite.
+    Largest, because the app ships each pet twice: a one-row preview strip and
+    the full animation sheet the moods are cropped from.
     """
     with open(path, "rb") as f:
         if struct.unpack("<I", f.read(4))[0] != 4:
@@ -840,16 +846,15 @@ def asar_lookup(path, wanted):
                 full = prefix + "/" + name
                 if "files" in entry:
                     walk(entry, full)
-                elif wanted in full.lower() and not found:
+                elif wanted in full.lower() and "offset" in entry:
                     # entries marked "unpacked" live beside the archive in
                     # app.asar.unpacked and carry no offset at all
-                    if "offset" in entry:
-                        found.append(entry)
+                    found.append(entry)
 
         walk(header)
         if not found:
             return None
-        entry = found[0]
+        entry = max(found, key=lambda e: int(e.get("size") or 0))
         f.seek(data_at + int(entry["offset"]))
         return f.read(int(entry["size"]))
 
@@ -859,9 +864,18 @@ def read_bytes(path):
         return f.read()
 
 
-def codex_asar():
-    """Path of the installed Codex app archive, or None."""
-    return next((path for path in CODEX_ASARS if os.path.isfile(path)), None)
+def codex_archives():
+    """Installed Codex app archives that may hold pet art, in search order."""
+    return [path for path in CODEX_ASARS if os.path.isfile(path)]
+
+
+def codex_pet_sheet(name):
+    """Bytes of a pet's sprite sheet bundled with the Codex app, or None."""
+    for path in codex_archives():
+        blob = asar_lookup(path, name + "-spritesheet")
+        if blob:
+            return blob
+    return None
 
 
 def pet_name():
@@ -901,9 +915,16 @@ def pet_sheet(name):
         inside = path.startswith(os.path.realpath(folder) + os.sep)
         if inside and os.path.isfile(path):
             return path, lambda: read_bytes(path)
-    asar = codex_asar()
-    if asar:
-        return asar, lambda: asar_lookup(asar, name + "-spritesheet")
+    archives = codex_archives()
+    if archives:
+        # the newest archive dates the art, so updating either app re-crops
+        def age(path):
+            try:
+                return os.path.getmtime(path)
+            except OSError:
+                return 0
+
+        return max(archives, key=age), lambda: codex_pet_sheet(name)
     return None
 
 
