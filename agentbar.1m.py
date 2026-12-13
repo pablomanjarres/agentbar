@@ -499,6 +499,10 @@ def minor_to_usd(obj):
 # aggregators that quote one are copying the parent gpt-5.3-codex row. It shows
 # up in the unpriced warning row instead, the same way ccusage gaps do.
 DEFAULT_CODEX_PRICES = {
+    "gpt-6.3-astra": {"in": 8.00, "cached": 0.40, "out": 40.00},
+    "gpt-6.2-astra": {"in": 8.00, "cached": 0.40, "out": 40.00},
+    "gpt-6.2-sol": {"in": 2.00, "cached": 0.10, "out": 10.00},
+    "gpt-6.1-terra": {"in": 1.00, "cached": 0.05, "out": 5.00},
     "gpt-6-astra": {"in": 10.00, "cached": 1.00, "out": 50.00},
     "gpt-6.1-sol": {"in": 2.00, "cached": 0.10, "out": 10.00},
     "gpt-6-sol": {"in": 2.00, "cached": 0.20, "out": 10.00},
