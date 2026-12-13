@@ -75,6 +75,19 @@ def test_every_profile_with_transcripts_is_a_source():
     print("ok   every Claude profile with transcripts is a source, each once")
 
 
+def test_default_folders_stay_for_their_price_config():
+    """ccusage looks for ccusage.json (the price overrides) only in the folders it
+    is handed. A default folder with no transcripts must stay in the list, or
+    every model priced only there counts at $0."""
+    with tempfile.TemporaryDirectory() as tmp:
+        ab = load(tmp)
+        main = profile(os.path.join(tmp, ".claude"), projects=False)
+        open(os.path.join(main, "ccusage.json"), "w").close()
+        pool = profile(os.path.join(ab.CSWAP_ROOT, "sessions", "4-a_example.com"))
+        assert ab.claude_config_dirs() == [main, pool], ab.claude_config_dirs()
+    print("ok   ~/.claude stays a source without transcripts, so its prices are found")
+
+
 def test_no_cswap_means_defaults_only():
     with tempfile.TemporaryDirectory() as tmp:
         ab = load(tmp)
@@ -123,6 +136,7 @@ def test_real_ccusage_counts_pool_tokens():
 
 if __name__ == "__main__":
     test_every_profile_with_transcripts_is_a_source()
+    test_default_folders_stay_for_their_price_config()
     test_no_cswap_means_defaults_only()
     test_ccusage_reads_every_profile()
     test_real_ccusage_counts_pool_tokens()
