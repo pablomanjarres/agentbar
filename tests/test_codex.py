@@ -94,11 +94,16 @@ def test_cost(ab):
 
 def test_new_model_prices(ab):
     # Each mixed case has 0.5M fresh input, 0.5M cached input, and 0.1M output.
-    # Sol: 1 + .1 + 1 = 2.1; Sol 6.1: 1 + .05 + 1 = 2.05;
+    # Sol: 1 + .1 + 1 = 2.1; Sol 6.1 and 6.2: 1 + .05 + 1 = 2.05;
+    # Astra 6.2 and 6.3: 4 + .2 + 4 = 8.2; Terra 6.1: .5 + .025 + .5 = 1.025;
     # Luna: .05 + .005 + .05 = .105. All-cached input isolates the cache rate.
     cases = (
         ("gpt-6-sol", 2.1, 0.20, 2.0, 1.0),
         ("gpt-6.1-sol", 2.05, 0.10, 2.0, 1.0),
+        ("gpt-6.2-sol", 2.05, 0.10, 2.0, 1.0),
+        ("gpt-6.2-astra", 8.2, 0.40, 8.0, 4.0),
+        ("gpt-6.3-astra", 8.2, 0.40, 8.0, 4.0),
+        ("gpt-6.1-terra", 1.025, 0.05, 1.0, 0.5),
         ("gpt-6-luna", 0.105, 0.01, 0.1, 0.05),
     )
     for model, mixed_expected, cached_expected, fresh_expected, output_expected in cases:
